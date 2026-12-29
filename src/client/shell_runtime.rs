@@ -12,6 +12,45 @@ pub(super) fn dispatch_client_shell_actions(
     let mut repaint = false;
     for action in actions {
         match action {
+            shell::ClientShellAction::ManageMachine {
+                profile_id,
+                operation,
+            } => {
+                let result = (|| {
+                    let mut catalog = endpoint::EndpointCatalog::load()?;
+                    let deleting =
+                        matches!(&operation, shell::ClientMachineProfileOperation::Delete);
+                    let changed = match operation {
+                        shell::ClientMachineProfileOperation::Rename(label) => {
+                            catalog.rename_ssh(&profile_id, label)?
+                        }
+                        shell::ClientMachineProfileOperation::MoveUp => {
+                            catalog.move_ssh(&profile_id, -1)
+                        }
+                        shell::ClientMachineProfileOperation::MoveDown => {
+                            catalog.move_ssh(&profile_id, 1)
+                        }
+                        shell::ClientMachineProfileOperation::Delete => {
+                            catalog.remove_ssh(&profile_id)
+                        }
+                    };
+                    if !changed {
+                        return Err("machine profile no longer exists or cannot be moved".into());
+                    }
+                    catalog.store_profiles()?;
+                    if deleting {
+                        catalog.store_selection()?;
+                    }
+                    Ok(())
+                })();
+                if let Err(error) = result {
+                    warn!(%error, "failed to update saved machine profile");
+                    if let Some(shell) = shell.as_deref_mut() {
+                        shell.set_endpoint_error(error);
+                    }
+                }
+                repaint = true;
+            }
             shell::ClientShellAction::Endpoint {
                 endpoint_id,
                 boot_id,

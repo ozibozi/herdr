@@ -430,14 +430,23 @@ pub(crate) fn render_sidebar(
         }
     }
 
+    let (agent_area, dashboard_area) = crate::ui::sidebar_dashboard_sections(detail_area);
     super::render_agent_panel(
         buffer,
-        detail_area,
+        agent_area,
         snapshot,
         config,
         state.agent_scroll,
         hits,
     );
+    if !dashboard_area.is_empty() {
+        super::endpoint_sidebar::render_dashboard(
+            buffer,
+            dashboard_area,
+            &super::endpoint_sidebar::DashboardSummary::from_snapshot(snapshot),
+            palette,
+        );
+    }
 
     hits.sidebar_toggle = Rect::new(
         area.right().saturating_sub(2),

@@ -241,6 +241,10 @@ pub(super) struct WorkspaceHit {
 
 #[derive(Debug)]
 pub(crate) enum ClientShellAction {
+    ManageMachine {
+        profile_id: crate::client::endpoint::ProfileId,
+        operation: ClientMachineProfileOperation,
+    },
     Endpoint {
         endpoint_id: ClientEndpointId,
         boot_id: String,
@@ -254,6 +258,14 @@ pub(crate) enum ClientShellAction {
     },
     ReplayMouse(Vec<crossterm::event::MouseEvent>),
     Keybind(crate::input::KeybindAction),
+}
+
+#[derive(Debug)]
+pub(crate) enum ClientMachineProfileOperation {
+    Rename(String),
+    MoveUp,
+    MoveDown,
+    Delete,
 }
 
 #[derive(Default)]
@@ -314,6 +326,9 @@ pub(super) enum ClientRenameTarget {
     },
     Pane {
         pane_id: String,
+    },
+    Machine {
+        profile_id: crate::client::endpoint::ProfileId,
     },
 }
 
@@ -525,6 +540,10 @@ pub(super) enum ClientContextMenuAction {
     Zoom,
     ToggleRightClickPassthrough,
     ClosePane,
+    RenameMachine,
+    MoveMachineUp,
+    MoveMachineDown,
+    DeleteMachine,
 }
 
 #[derive(Debug)]
@@ -547,6 +566,11 @@ pub(super) enum ClientContextMenuTarget {
         source_pane_id: Option<String>,
         has_manual_label: bool,
         right_click_passthrough: bool,
+    },
+    Machine {
+        profile_id: crate::client::endpoint::ProfileId,
+        can_move_up: bool,
+        can_move_down: bool,
     },
 }
 
@@ -1855,7 +1879,7 @@ impl ClientShellState {
     ///
     /// Every assignment must go through this setter so a repeated identical
     /// message gets a fresh deadline instead of inheriting the previous one.
-    pub(super) fn set_endpoint_error(&mut self, message: impl Into<String>) {
+    pub(crate) fn set_endpoint_error(&mut self, message: impl Into<String>) {
         self.endpoint_error = Some(message.into());
         self.endpoint_error_deadline = Some(
             std::time::Instant::now() + std::time::Duration::from_secs(ENDPOINT_ERROR_TIMEOUT_SECS),

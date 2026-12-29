@@ -1835,6 +1835,19 @@ impl ClientShellState {
                 if !self.config.mouse_capture {
                     return;
                 }
+                let machine_id = self
+                    .hits
+                    .machines
+                    .iter()
+                    .find(|hit| super::contains(hit.rect, point))
+                    .map(|hit| hit.endpoint_id.clone());
+                if let Some(machine_id) = machine_id {
+                    if !machine_id.is_local() {
+                        self.open_machine_context_menu(&machine_id, mouse.column, mouse.row);
+                        outcome.repaint = true;
+                        return;
+                    }
+                }
                 let workspace_id = (!self.sidebar_collapsed)
                     .then(|| self.active_endpoint_workspace_at(point))
                     .flatten();

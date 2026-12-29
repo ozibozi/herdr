@@ -1,6 +1,145 @@
 use super::render::{display_width, put_right_text, put_text, ShellRenderState};
 use super::*;
 
+pub(super) struct DashboardSummary {
+    machines_online: usize,
+    machines_total: usize,
+    agents_total: usize,
+    agents_working: usize,
+    agents_blocked: usize,
+    agents_idle: usize,
+    agents_done: usize,
+    agents_unknown: usize,
+}
+
+impl DashboardSummary {
+    pub(super) fn from_snapshot(snapshot: &ClientShellSnapshot) -> Self {
+        Self::from_endpoints(std::iter::once((
+            ClientEndpointStatus::Online,
+            Some(snapshot),
+        )))
+    }
+
+    fn from_endpoints<'a>(
+        endpoints: impl IntoIterator<Item = (ClientEndpointStatus, Option<&'a ClientShellSnapshot>)>,
+    ) -> Self {
+        let mut summary = Self {
+            machines_online: 0,
+            machines_total: 0,
+            agents_total: 0,
+            agents_working: 0,
+            agents_blocked: 0,
+            agents_idle: 0,
+            agents_done: 0,
+            agents_unknown: 0,
+        };
+        for (status, snapshot) in endpoints {
+            summary.machines_total += 1;
+            summary.machines_online += usize::from(status == ClientEndpointStatus::Online);
+            let Some(snapshot) = snapshot else {
+                continue;
+            };
+            if status != ClientEndpointStatus::Online {
+                summary.agents_total += snapshot.agents.len();
+                summary.agents_unknown += snapshot.agents.len();
+                continue;
+            }
+            for agent in &snapshot.agents {
+                summary.agents_total += 1;
+                match agent.agent_status {
+                    crate::api::schema::AgentStatus::Working => summary.agents_working += 1,
+                    crate::api::schema::AgentStatus::Blocked => summary.agents_blocked += 1,
+                    crate::api::schema::AgentStatus::Idle => summary.agents_idle += 1,
+                    crate::api::schema::AgentStatus::Done => summary.agents_done += 1,
+                    crate::api::schema::AgentStatus::Unknown => summary.agents_unknown += 1,
+                }
+            }
+        }
+        summary
+    }
+}
+
+fn dashboard_summary(endpoints: &[ClientShellEndpoint]) -> DashboardSummary {
+    DashboardSummary::from_endpoints(
+        endpoints
+            .iter()
+            .map(|endpoint| (endpoint.status, endpoint.snapshot.as_deref())),
+    )
+}
+
+pub(super) fn render_dashboard(
+    buffer: &mut Buffer,
+    area: Rect,
+    summary: &DashboardSummary,
+    palette: &crate::app::state::Palette,
+) {
+    if area.height < 6 {
+        return;
+    }
+    put_text(
+        buffer,
+        area.x,
+        area.y,
+        area.width,
+        &"─".repeat(area.width as usize),
+        Style::default().fg(palette.surface_dim),
+    );
+    put_text(
+        buffer,
+        area.x,
+        area.y + 1,
+        area.width,
+        " dashboards",
+        Style::default()
+            .fg(palette.overlay0)
+            .add_modifier(Modifier::BOLD),
+    );
+    put_text(
+        buffer,
+        area.x,
+        area.y + 2,
+        area.width,
+        &format!(
+            " machines {}/{} online",
+            summary.machines_online, summary.machines_total
+        ),
+        Style::default().fg(palette.text),
+    );
+    put_text(
+        buffer,
+        area.x,
+        area.y + 3,
+        area.width,
+        &format!(
+            " agents {} · {} working",
+            summary.agents_total, summary.agents_working
+        ),
+        Style::default().fg(palette.text),
+    );
+    put_text(
+        buffer,
+        area.x,
+        area.y + 4,
+        area.width,
+        &format!(
+            " {} blocked · {} idle",
+            summary.agents_blocked, summary.agents_idle
+        ),
+        Style::default().fg(palette.text),
+    );
+    put_text(
+        buffer,
+        area.x,
+        area.y + 5,
+        area.width,
+        &format!(
+            " {} done · {} unknown",
+            summary.agents_done, summary.agents_unknown
+        ),
+        Style::default().fg(palette.overlay0),
+    );
+}
+
 fn collapsed_groups_for_endpoint<'a>(
     state: &'a ShellRenderState<'_>,
     endpoint_id: &ClientEndpointId,
@@ -553,9 +692,10 @@ pub(super) fn render_expanded(
             }),
         );
     }
+    let (agent_area, dashboard_area) = crate::ui::sidebar_dashboard_sections(detail_area);
     super::endpoint_agents::render_expanded(
         buffer,
-        detail_area,
+        agent_area,
         active_snapshot.and_then(|snapshot| snapshot.agent_view_label.as_deref()),
         state.endpoints,
         state.active_endpoint_id,
@@ -563,6 +703,14 @@ pub(super) fn render_expanded(
         state.agent_scroll,
         hits,
     );
+    if !dashboard_area.is_empty() {
+        render_dashboard(
+            buffer,
+            dashboard_area,
+            &dashboard_summary(state.endpoints),
+            palette,
+        );
+    }
     hits.sidebar_toggle = Rect::new(
         area.right().saturating_sub(2),
         area.bottom().saturating_sub(1),

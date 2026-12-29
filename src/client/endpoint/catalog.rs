@@ -196,6 +196,22 @@ impl EndpointCatalog {
         self.ssh.len() != previous_len
     }
 
+    pub(crate) fn move_ssh(&mut self, id: &ProfileId, direction: isize) -> bool {
+        let Some(index) = self.ssh.iter().position(|profile| &profile.id == id) else {
+            return false;
+        };
+        let next = match direction {
+            -1 => index.checked_sub(1),
+            1 => index.checked_add(1).filter(|next| *next < self.ssh.len()),
+            _ => None,
+        };
+        let Some(next) = next else {
+            return false;
+        };
+        self.ssh.swap(index, next);
+        true
+    }
+
     pub(crate) fn select_local(&mut self) {
         self.selected_profile = None;
     }
@@ -422,6 +438,27 @@ mod tests {
         let first = catalog.add_ssh("One", "build", "default").unwrap();
         let second = catalog.add_ssh("Two", "build", "default").unwrap();
         assert_ne!(first, second);
+    }
+
+    #[test]
+    fn saved_machine_profiles_move_in_order_without_changing_identity() {
+        let mut catalog = EndpointCatalog::default();
+        let first = catalog.add_ssh("One", "one", "default").unwrap();
+        let second = catalog.add_ssh("Two", "two", "default").unwrap();
+
+        assert!(!catalog.move_ssh(&first, -1));
+        assert!(catalog.move_ssh(&first, 1));
+        assert_eq!(
+            catalog
+                .ssh
+                .iter()
+                .map(|profile| &profile.id)
+                .collect::<Vec<_>>(),
+            vec![&second, &first]
+        );
+        assert!(catalog.move_ssh(&first, -1));
+        assert!(!catalog.move_ssh(&first, 1));
+        assert_eq!(catalog.ssh[0].id, first);
     }
 
     #[test]

@@ -5,7 +5,7 @@ mod workspace_navigation;
 use crate::client::endpoint::{
     ClientEndpointId, ClientEndpointStatus, ProfileId, SavedSshEndpoint,
 };
-use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 fn remote_profile() -> SavedSshEndpoint {
     SavedSshEndpoint {
@@ -71,6 +71,120 @@ fn state_with_remote() -> (ClientShellState, ClientEndpointId) {
     remote.workspaces[0].label = "remote-workspace".into();
     state.set_endpoint_snapshot(&endpoint_id, Box::new(remote));
     (state, endpoint_id)
+}
+
+#[test]
+fn right_clicking_saved_machine_opens_rename_move_and_delete_menu() {
+    let (mut state, remote) = state_with_remote();
+    let second = SavedSshEndpoint {
+        id: ProfileId::parse("1123456789abcdef0123456789abcdef").unwrap(),
+        label: "Staging".into(),
+        target: "dev@staging.example".into(),
+        session: "agents".into(),
+        enabled: true,
+    };
+    state.set_endpoint_catalog(&[remote_profile(), second]);
+    state.compose(120, 40).expect("composed frame");
+    let machine = state
+        .hits
+        .machines
+        .iter()
+        .find(|hit| hit.endpoint_id == remote)
+        .expect("saved machine row")
+        .rect;
+
+    state.handle_raw_events(vec![RawInputEvent::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Right),
+        column: machine.x,
+        row: machine.y,
+        modifiers: KeyModifiers::empty(),
+    })]);
+
+    let Some(ClientShellOverlay::ContextMenu(menu)) = state.overlay.as_ref() else {
+        panic!("saved machine context menu");
+    };
+    let items = menu.items();
+    assert!(items
+        .iter()
+        .any(|item| item.action == ClientContextMenuAction::RenameMachine));
+    assert!(items
+        .iter()
+        .any(|item| item.action == ClientContextMenuAction::MoveMachineDown));
+    assert!(items
+        .iter()
+        .any(|item| item.action == ClientContextMenuAction::DeleteMachine));
+
+    let rename_index = items
+        .iter()
+        .position(|item| item.action == ClientContextMenuAction::RenameMachine)
+        .expect("rename machine item");
+    let mut outcome = ClientShellInput::default();
+    state.activate_context_menu_item(rename_index, &mut outcome);
+    let ClientEndpointId::Ssh(expected_profile_id) = &remote else {
+        panic!("SSH machine id");
+    };
+    assert!(matches!(
+        state.overlay.as_ref(),
+        Some(ClientShellOverlay::Rename(ClientRenameOverlay {
+            target: ClientRenameTarget::Machine { profile_id },
+            ..
+        })) if profile_id == expected_profile_id
+    ));
+    let renamed = state.handle_input_bytes(b"\r");
+    assert!(matches!(
+        renamed.actions.as_slice(),
+        [ClientShellAction::ManageMachine {
+            operation: ClientMachineProfileOperation::Rename(label),
+            ..
+        }] if label == "Build"
+    ));
+
+    state.open_machine_context_menu(&remote, machine.x, machine.y);
+    let move_index = match state.overlay.as_ref() {
+        Some(ClientShellOverlay::ContextMenu(menu)) => menu
+            .items()
+            .iter()
+            .position(|item| item.action == ClientContextMenuAction::MoveMachineDown)
+            .expect("move down item"),
+        _ => panic!("saved machine context menu"),
+    };
+    let mut moved = ClientShellInput::default();
+    state.activate_context_menu_item(move_index, &mut moved);
+    assert!(matches!(
+        moved.actions.as_slice(),
+        [ClientShellAction::ManageMachine {
+            operation: ClientMachineProfileOperation::MoveDown,
+            ..
+        }]
+    ));
+}
+
+#[test]
+fn dashboard_summarizes_machines_and_agent_statuses_across_endpoints() {
+    use crate::api::schema::AgentStatus;
+
+    let (mut state, remote) = state_with_remote();
+    let mut local_snapshot = snapshot();
+    local_snapshot.agents = vec![agent("local agent", AgentStatus::Working, 1)];
+    state.set_endpoint_snapshot(&ClientEndpointId::Local, Box::new(local_snapshot));
+    let mut remote_snapshot = snapshot();
+    remote_snapshot.boot_id = "remote-boot".into();
+    remote_snapshot.agents = vec![agent("remote agent", AgentStatus::Blocked, 1)];
+    state.set_endpoint_snapshot(&remote, Box::new(remote_snapshot));
+
+    let frame = state.compose(120, 40).expect("dashboard frame");
+    let buffer = frame.to_ratatui_buffer().expect("dashboard buffer");
+    let text = buffer
+        .content()
+        .iter()
+        .map(|cell| cell.symbol())
+        .collect::<String>();
+
+    assert!(text.contains("dashboards"), "frame: {text}");
+    assert!(text.contains("machines 2/2 online"), "frame: {text}");
+    assert!(text.contains("agents 2"), "frame: {text}");
+    assert!(text.contains("1 working"), "frame: {text}");
+    assert!(text.contains("1 blocked"), "frame: {text}");
 }
 
 #[test]

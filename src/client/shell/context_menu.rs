@@ -79,6 +79,21 @@ impl ClientContextMenuOverlay {
                 ]);
                 items
             }
+            ClientContextMenuTarget::Machine {
+                can_move_up,
+                can_move_down,
+                ..
+            } => {
+                let mut items = vec![item("Rename", Action::RenameMachine)];
+                if *can_move_up {
+                    items.push(item("Move up", Action::MoveMachineUp));
+                }
+                if *can_move_down {
+                    items.push(item("Move down", Action::MoveMachineDown));
+                }
+                items.push(item("Delete", Action::DeleteMachine));
+                items
+            }
         }
     }
 }
@@ -167,6 +182,41 @@ impl ClientShellState {
         }));
     }
 
+    pub(super) fn open_machine_context_menu(
+        &mut self,
+        endpoint_id: &ClientEndpointId,
+        x: u16,
+        y: u16,
+    ) {
+        let ClientEndpointId::Ssh(profile_id) = endpoint_id else {
+            return;
+        };
+        let saved_machines = self
+            .endpoints
+            .iter()
+            .filter_map(|endpoint| match &endpoint.endpoint_id {
+                ClientEndpointId::Local => None,
+                ClientEndpointId::Ssh(profile_id) => Some(profile_id),
+            })
+            .collect::<Vec<_>>();
+        let Some(index) = saved_machines
+            .iter()
+            .position(|candidate| *candidate == profile_id)
+        else {
+            return;
+        };
+        self.overlay = Some(ClientShellOverlay::ContextMenu(ClientContextMenuOverlay {
+            target: ClientContextMenuTarget::Machine {
+                profile_id: profile_id.clone(),
+                can_move_up: index > 0,
+                can_move_down: index + 1 < saved_machines.len(),
+            },
+            x,
+            y,
+            highlighted: 0,
+        }));
+    }
+
     pub(super) fn move_context_menu_selection(&mut self, delta: isize) {
         let Some(ClientShellOverlay::ContextMenu(menu)) = self.overlay.as_mut() else {
             return;
@@ -215,6 +265,43 @@ impl ClientShellState {
                 action,
                 outcome,
             ),
+            ClientContextMenuTarget::Machine { profile_id, .. } => match action {
+                ClientContextMenuAction::RenameMachine => {
+                    if let Some(label) = self
+                        .endpoints
+                        .iter()
+                        .find(|endpoint| {
+                            endpoint.endpoint_id == ClientEndpointId::Ssh(profile_id.clone())
+                        })
+                        .map(|endpoint| endpoint.label.clone())
+                    {
+                        self.overlay = Some(ClientShellOverlay::Rename(ClientRenameOverlay {
+                            title: "rename machine",
+                            input: TextEditor::new(&label, false),
+                            target: ClientRenameTarget::Machine { profile_id },
+                        }));
+                    }
+                }
+                ClientContextMenuAction::MoveMachineUp => {
+                    outcome.actions.push(ClientShellAction::ManageMachine {
+                        profile_id,
+                        operation: ClientMachineProfileOperation::MoveUp,
+                    });
+                }
+                ClientContextMenuAction::MoveMachineDown => {
+                    outcome.actions.push(ClientShellAction::ManageMachine {
+                        profile_id,
+                        operation: ClientMachineProfileOperation::MoveDown,
+                    });
+                }
+                ClientContextMenuAction::DeleteMachine => {
+                    outcome.actions.push(ClientShellAction::ManageMachine {
+                        profile_id,
+                        operation: ClientMachineProfileOperation::Delete,
+                    });
+                }
+                _ => {}
+            },
         }
         outcome.repaint = true;
     }

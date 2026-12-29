@@ -65,6 +65,21 @@ pub(crate) fn expanded_sidebar_sections(area: Rect, split_ratio: f32) -> (Rect, 
     )
 }
 
+pub(crate) fn sidebar_dashboard_sections(area: Rect) -> (Rect, Rect) {
+    const DASHBOARD_HEIGHT: u16 = 6;
+    const MIN_AGENT_HEIGHT: u16 = 4;
+
+    if area.height < DASHBOARD_HEIGHT + MIN_AGENT_HEIGHT {
+        return (area, Rect::default());
+    }
+
+    let agent_height = area.height - DASHBOARD_HEIGHT;
+    (
+        Rect::new(area.x, area.y, area.width, agent_height),
+        Rect::new(area.x, area.y + agent_height, area.width, DASHBOARD_HEIGHT),
+    )
+}
+
 pub(crate) fn sidebar_section_divider_rect(area: Rect, split_ratio: f32) -> Rect {
     let content = Rect::new(area.x, area.y, area.width.saturating_sub(1), area.height);
     if content.width == 0 || content.height < 6 {

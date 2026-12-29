@@ -993,6 +993,16 @@ impl ClientShellState {
                     label: Some(trimmed.to_owned()),
                 },
             )),
+            ClientRenameTarget::Machine { profile_id } => {
+                if !trimmed.is_empty() {
+                    outcome.actions.push(ClientShellAction::ManageMachine {
+                        profile_id,
+                        operation: ClientMachineProfileOperation::Rename(trimmed.to_owned()),
+                    });
+                }
+                outcome.repaint = true;
+                return;
+            }
         };
         if let Some(method) = method {
             self.push_endpoint_method(method, outcome);
