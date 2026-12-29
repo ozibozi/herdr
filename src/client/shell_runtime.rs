@@ -16,7 +16,7 @@ pub(super) fn dispatch_client_shell_actions(
                 profile_id,
                 operation,
             } => {
-                let result = (|| {
+                let result = (|| -> Result<(), String> {
                     let mut catalog = endpoint::EndpointCatalog::load()?;
                     let deleting =
                         matches!(&operation, shell::ClientMachineProfileOperation::Delete);
