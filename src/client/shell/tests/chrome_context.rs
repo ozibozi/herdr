@@ -237,7 +237,8 @@ fn client_owned_sidebar_dividers_resize_live() {
         waiting_text.contains(" spaces"),
         "local sidebar must keep spaces while resizing: {waiting_text}"
     );
-    assert!(!waiting_text.contains(" machines"));
+    // The section header is padded; the dashboard's "machines 1/1 online" row is not.
+    assert!(!waiting_text.contains(" machines  "));
     assert!(!waiting_text.contains("Select a connected machine"));
     assert!(!waiting_text.contains("LIVE"));
     assert!(waiting_frame.cursor.is_none());

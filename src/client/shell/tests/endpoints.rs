@@ -842,6 +842,9 @@ fn agent_navigation_keeps_scroll_when_target_is_visible() {
 #[test]
 fn switching_machines_preserves_aggregate_agent_scroll_and_visible_rows() {
     let (mut state, remote) = state_with_scrollable_agents();
+    // Leave room for the dashboard section below the agent list.
+    state.compose(100, 40).unwrap();
+    assert_eq!(state.agent_scroll, 6);
     for endpoint_id in [remote.clone(), ClientEndpointId::Local, remote] {
         let visible = state.hits.endpoint_agents.clone();
         let (rect, _, pane_id) = visible
@@ -873,7 +876,7 @@ fn switching_machines_preserves_aggregate_agent_scroll_and_visible_rows() {
         let mut next_surface = surface();
         next_surface.boot_id = state.endpoint_boot_id(&endpoint_id).unwrap().into();
         state.set_pane_surface(next_surface);
-        state.compose(100, 28).unwrap();
+        state.compose(100, 40).unwrap();
         assert_eq!(state.agent_scroll, 6);
         assert_eq!(state.hits.endpoint_agents, visible);
     }
@@ -2662,6 +2665,7 @@ fn navigator_uses_machine_parents_only_for_federated_clients() {
     local.set_pane_surface(surface());
     let frame = local.compose(100, 28).expect("local-only sidebar");
     assert!(local.hits.machines.is_empty());
+    // The section header is padded; the dashboard's "machines 1/1 online" row is not.
     assert!(!frame
         .cells
         .chunks(frame.width as usize)
@@ -2672,7 +2676,7 @@ fn navigator_uses_machine_parents_only_for_federated_clients() {
         })
         .collect::<Vec<_>>()
         .join("\n")
-        .contains(" machines"));
+        .contains(" machines  "));
     local.open_navigator_overlay();
     let ClientShellOverlay::Navigator(navigator) = local.overlay.as_ref().expect("navigator")
     else {

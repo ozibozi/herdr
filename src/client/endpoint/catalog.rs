@@ -448,6 +448,7 @@ mod tests {
 
         assert!(!catalog.move_ssh(&first, -1));
         assert!(catalog.move_ssh(&first, 1));
+        assert!(!catalog.move_ssh(&first, 1));
         assert_eq!(
             catalog
                 .ssh
@@ -457,7 +458,6 @@ mod tests {
             vec![&second, &first]
         );
         assert!(catalog.move_ssh(&first, -1));
-        assert!(!catalog.move_ssh(&first, 1));
         assert_eq!(catalog.ssh[0].id, first);
     }
 
